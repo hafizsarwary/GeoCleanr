@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from math import isfinite
 from typing import Iterable, Mapping, MutableMapping, Tuple, Any, List
 
 from .validator import GeometryValidator, ValidationIssue
@@ -21,12 +22,19 @@ class CoordinateFixer:
         self,
         lat_field: str = "lat",
         lon_field: str = "lon",
-        fallback: Tuple[float, float] = (0.0, 0.0),
-        clip: bool = True,
+        fallback: Tuple[float, float] | None = None,
+        clip: bool = False,
+        swap_axes: bool = False,
+        wrap_longitude: bool = False,
         max_abs: float | None = None,
     ) -> None:
         self.lat_field = lat_field
         self.lon_field = lon_field
+        self.swap_axes = swap_axes
+        self.wrap_longitude = wrap_longitude
+        if fallback is not None and (len(fallback) != 2 or not all(isfinite(x) for x in fallback)
+                                     or not -90 <= fallback[0] <= 90 or not -180 <= fallback[1] <= 180):
+            raise ValueError("Fallback must be a finite latitude/longitude pair within bounds")
         self.fallback = fallback
         self.clip = clip
         self.max_abs = max_abs
@@ -53,6 +61,15 @@ class CoordinateFixer:
         if lon_changed:
             changes[self.lon_field] = (original_lon, lon)
 
+        if self.fallback is None and (lat is None or lon is None):
+            mutable[self.lat_field], mutable[self.lon_field] = lat, lon
+            fixes.append("unresolved_coordinates")
+            if original_lat != lat:
+                changes[self.lat_field] = (original_lat, lat)
+            if original_lon != lon:
+                changes[self.lon_field] = (original_lon, lon)
+            return FixResult(dict(mutable), fixes, changes)
+
         # If both are missing or broken, drop in the fallback pair.
         if lat is None and lon is None:
             mutable[self.lat_field], mutable[self.lon_field] = self.fallback
@@ -72,7 +89,7 @@ class CoordinateFixer:
             changes[self.lon_field] = (original_lon, lon)
 
         # Swap if numbers look like they are in the wrong columns.
-        swapped = self._looks_swapped(lat, lon)
+        swapped = self.swap_axes and self._looks_swapped(lat, lon)
         if swapped:
             lat, lon = lon, lat
             fixes.append("swapped_axes")
@@ -80,15 +97,15 @@ class CoordinateFixer:
             changes[self.lon_field] = (original_lon, lon)
 
         # Normalize 0-360 longitudes to the usual -180-180 range.
-        wrapped_lon, wrapped = self._wrap_longitude(lon)
+        wrapped_lon, wrapped = self._wrap_longitude(lon) if self.wrap_longitude else (lon, False)
         if wrapped:
             fixes.append("lon_wrapped")
             changes[self.lon_field] = (lon, wrapped_lon)
         lon = wrapped_lon
 
         # If max_abs is set, throw away extreme outliers.
-        lat, lat_outlier = self._handle_outlier(lat, self.fallback[0])
-        lon, lon_outlier = self._handle_outlier(lon, self.fallback[1])
+        lat, lat_outlier = self._handle_outlier(lat, self.fallback[0] if self.fallback else None)
+        lon, lon_outlier = self._handle_outlier(lon, self.fallback[1] if self.fallback else None)
         if lat_outlier:
             fixes.append("lat_outlier")
             changes[self.lat_field] = (original_lat, lat)
@@ -96,7 +113,7 @@ class CoordinateFixer:
             fixes.append("lon_outlier")
             changes[self.lon_field] = (original_lon, lon)
 
-        if self.clip:
+        if self.clip and lat is not None and lon is not None:
             # Push values back into legal ranges if they are slightly off but not extreme.
             clipped_lat = self._clip(lat, -90, 90)
             clipped_lon = self._clip(lon, -180, 180)
@@ -149,6 +166,9 @@ class CoordinateFixer:
         try:
             # Try the final float conversion.
             number = float(value)
+            if not isfinite(number):
+                fixes.append("non_finite")
+                return None, fixes, True
             return number, fixes, number != original
         except (TypeError, ValueError):
             fixes.append("coerce_failed")
@@ -167,7 +187,7 @@ class CoordinateFixer:
             return wrapped, True
         return lon, False
 
-    def _handle_outlier(self, value: float, fallback_value: float) -> Tuple[float, bool]:
+    def _handle_outlier(self, value: float, fallback_value: float | None) -> Tuple[float | None, bool]:
         # If max_abs is set, replace extreme spikes with the fallback.
         if self.max_abs is None:
             return value, False

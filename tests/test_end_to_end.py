@@ -12,7 +12,7 @@ def test_end_to_end_flow_generates_report_and_fixed_records():
     issues = validator.validate(records)
     assert len(issues) >= 2
 
-    fixer = CoordinateFixer(fallback=(42.0, -71.0))
+    fixer = CoordinateFixer(fallback=(42.0, -71.0), swap_axes=True)
     fixed_records = [result.record for result in fixer.fix_all(records)]
     assert validator.is_valid(fixed_records)
 

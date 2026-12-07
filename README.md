@@ -1,91 +1,39 @@
 # GeoCleanr
 
-<p align="center">
-  <img src="assets/geocleanr_logo.jpg" alt="GeoCleanr logo" width="220">
-</p>
+A small educational Python package for checking latitude and longitude columns in CSV or NDJSON files. It reports missing, non-numeric and out-of-range values, converts common coordinate strings, and can write an ASCII overview of point density.
 
-A Lightweight Python Library for Cleaning Geospatial Coordinates
+## Install and try it
 
-## Overview
-GeoCleanr is a lightweight, educational Python library for validating, fixing, reporting, and visualizing latitude/longitude data in raw tabular datasets (e.g. CSV files).
-It is designed for students and researchers working with real-world, messy geospatial data before using full GIS tools.
+Use Python 3.11 or later.
 
-GeoCleanr focuses specifically on coordinate-level data quality, a common problem not directly addressed by generic data libraries or heavy GIS frameworks.
-
-## Key Features
-- **Validation**: Detects missing, invalid, out-of-range, or swapped latitude/longitude values
-- **Automatic fixing**: Clips coordinates to valid bounds, swaps axes when needed, and applies fallback values
-- **Reporting**: Generates human-readable summaries of detected issues (Markdown/text)
-- **Visualization**: Provides a simple ASCII heatmap for spatial overview
-- **CLI support**: Run validation and reporting from the terminal on CSV or NDJSON data
-- **Testing**: Includes automated tests for core functionality
-
-## Typical Workflow
-1. Load a CSV or tabular dataset
-2. Validate latitude/longitude fields
-3. Automatically fix common coordinate issues
-4. Generate a summary report
-5. Export cleaned data for further analysis (e.g. GIS, pandas)
-
-## Installation
-Using pip
-```bash
-pip install -r requirements.txt
-pip install -e .
+```sh
+pip install -e ".[dev]"
+geocleanr --input sample.csv --report report.md --write-fixed fixed.ndjson
+python -m pytest -q
 ```
 
-Using conda
-```bash
-conda env create -f environment.yml
-conda activate geocleanr
-pip install -e .
-```
+CSV input uses `lat` and `lon` columns. NDJSON is also supported with `--format ndjson`. The Python API accepts custom field names.
 
-## Quick Verification (for reviewers)
-To quickly verify that the project works:
-```bash
-pip install -r requirements.txt
-pip install -e .
-python -m pytest
-```
+## What gets changed
 
-All tests should pass.
+By default, the fixer converts numeric strings but does not invent replacement locations, swap axes, wrap longitudes or clip out-of-range values. Missing and unusable values remain unresolved. Check the validation report before using the exported coordinates.
 
-For a functional demonstration, open:
+If you know the source convention, you can explicitly enable `--swap-axes`, `--wrap-longitude` or `--clip`. `--fallback LAT LON` supplies a replacement pair. These options are heuristics, not recovery of the original location. They can produce incorrect coordinates even when the result falls inside valid bounds.
 
-`examples/GeoCleanr_quickstart.md`
+Every `--write-fixed` export also writes `OUTPUT.audit.ndjson`, listing changes and remaining issues by record index. Use `--audit PATH` to choose another location.
 
-or the example Jupyter notebook in the `examples/` folder.
-
-## Example Usage (Python)
 ```python
-from geocleanr import GeometryValidator, CoordinateFixer
+from geocleanr import CoordinateFixer, GeometryValidator
 
-validator = GeometryValidator(lat_field="latitude", lon_field="longitude")
-issues = validator.validate(rows)
-
-fixer = CoordinateFixer(lat_field="latitude", lon_field="longitude")
-cleaned = [fixer.fix_record(r).record for r in rows]
+rows = [{"lat": "45.5", "lon": "9.2"}, {"lat": None, "lon": 10}]
+results = CoordinateFixer().fix_all(rows)
+issues = GeometryValidator().validate(result.record for result in results)
 ```
 
-## Project Structure
-```
-GeoCleanr/
-|-- src/            # Core library code
-|-- tests/          # Automated tests
-|-- examples/       # Example notebook and usage guide
-|-- assets/         # Supporting assets
-|-- environment.yml # Conda environment
-|-- requirements.txt
-|-- pyproject.toml
-`-- README.md
-```
+Version 0.2 changes the defaults. Earlier examples using automatic fallback or clipping must opt into those behaviours explicitly.
 
-## Intended Audience
-GeoCleanr is intended for students, researchers, and analysts who need to clean and validate geospatial coordinates in raw CSV or tabular data before further analysis or GIS processing.
+## Scope
 
-## Limitations
-GeoCleanr focuses on coordinate-level validation and does not replace full GIS or CRS-aware validation tools such as GeoPandas or QGIS.
+This package checks coordinate pairs. It does not repair polygon geometry, infer a CRS, reproject a dataset or verify that a point belongs to the intended study area. A coordinate within global bounds can still be wrong.
 
-## License
-This project is released under the MIT License.
+The repository includes tests and examples. MIT licence.
